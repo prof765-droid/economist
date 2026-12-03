@@ -22,6 +22,19 @@ services:
       - node_modules:/app/node_modules
     command: npm run dev
 
+  rates:
+    build: docker/rates
+    volumes:
+      - ./services/rates:/app
+      - go_mod:/go/pkg/mod
+      - go_build:/root/.cache/go-build
+    environment:
+      RATES_HTTP_ADDR: ":8080"
+    # Не `go run`: он завершается по SIGTERM сам, не передав сигнал программе,
+    # и корректной остановки не происходит. exec делает бинарник PID 1,
+    # и SIGTERM от docker compose stop приходит прямо в него.
+    command: sh -c "go build -o /tmp/rates ./cmd/rates && exec /tmp/rates"
+
   postgres:
     image: postgres:18-alpine
     environment:
@@ -41,3 +54,5 @@ services:
 volumes:
   pgdata: {}
   node_modules: {}
+  go_mod: {}
+  go_build: {}

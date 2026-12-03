@@ -2,20 +2,26 @@ PHP = docker compose exec php
 PHP_RUN = docker compose run --rm php
 NODE = docker compose exec node
 NODE_RUN = docker compose run --rm node
+RATES = docker compose exec rates
+RATES_RUN = docker compose run --rm rates
 
-.PHONY: build build-backend build-frontend up up-backend up-frontend down sh test-db test test-backend test-frontend lint lint-backend lint-frontend fix phpstan deptrac
+.PHONY: build build-backend build-frontend build-rates up up-backend up-frontend up-rates down sh sh-rates test-db test test-backend test-frontend lint lint-backend lint-frontend fix phpstan deptrac
 
-build: build-backend build-frontend
+build: build-backend build-frontend build-rates
 
 build-backend:
-	docker compose build
+	docker compose build php
 	$(PHP_RUN) composer install
 	$(PHP_RUN) bin/console doctrine:migrations:migrate -n --allow-no-migration
 
 build-frontend:
 	$(NODE_RUN) npm ci
 
-up: up-backend up-frontend
+build-rates:
+	docker compose build rates
+	$(RATES_RUN) go mod download
+
+up: up-backend up-frontend up-rates
 
 up-backend:
 	docker compose up -d php nginx
@@ -23,11 +29,17 @@ up-backend:
 up-frontend:
 	docker compose up -d node nginx
 
+up-rates:
+	docker compose up -d rates nginx
+
 down:
 	docker compose down
 
 sh:
 	$(PHP) sh
+
+sh-rates:
+	$(RATES) sh
 
 test-db:
 	$(PHP) bin/console doctrine:database:create --env=test --if-not-exists
