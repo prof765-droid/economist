@@ -10,7 +10,7 @@ import (
 
 func TestHealthRespondsOk(t *testing.T) {
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/rates/health", nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/rates/health", nil)
 
 	httpapi.NewRouter().ServeHTTP(rec, req)
 

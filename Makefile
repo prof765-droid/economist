@@ -5,7 +5,7 @@ NODE_RUN = docker compose run --rm node
 RATES = docker compose exec rates
 RATES_RUN = docker compose run --rm rates
 
-.PHONY: build build-backend build-frontend build-rates up up-backend up-frontend up-rates down sh sh-rates test-db test test-backend test-frontend lint lint-backend lint-frontend fix phpstan deptrac
+.PHONY: build build-backend build-frontend build-rates up up-backend up-frontend up-rates down sh sh-rates test-db test test-backend test-frontend test-rates lint lint-backend lint-frontend lint-rates fix fix-rates audit-rates phpstan deptrac
 
 build: build-backend build-frontend build-rates
 
@@ -45,7 +45,7 @@ test-db:
 	$(PHP) bin/console doctrine:database:create --env=test --if-not-exists
 	$(PHP) bin/console doctrine:migrations:migrate --env=test -n --allow-no-migration
 
-test: test-backend test-frontend
+test: test-backend test-frontend test-rates
 
 test-backend:
 	$(PHP) vendor/bin/phpunit
@@ -53,7 +53,10 @@ test-backend:
 test-frontend:
 	$(NODE) npm test
 
-lint: lint-backend lint-frontend
+test-rates:
+	$(RATES) go test -race ./...
+
+lint: lint-backend lint-frontend lint-rates
 
 lint-backend:
 	$(PHP) composer validate --strict --no-check-publish
@@ -66,8 +69,20 @@ lint-frontend:
 	$(NODE) npm run lint
 	$(NODE) npm run typecheck
 
+# go vet отдельно не запускаем: его анализаторы уже идут в golangci-lint как линтер govet.
+lint-rates:
+	$(RATES) go mod tidy -diff
+	$(RATES) golangci-lint run ./...
+
 fix:
 	$(PHP) vendor/bin/php-cs-fixer fix
+
+fix-rates:
+	$(RATES) golangci-lint fmt ./...
+
+# Как composer audit, не входит в lint: ходит в сеть за базой уязвимостей.
+audit-rates:
+	$(RATES) go tool govulncheck ./...
 
 phpstan:
 	$(PHP) bin/console cache:warmup --env=dev

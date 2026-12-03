@@ -1,0 +1,28 @@
+version: "2"
+
+linters:
+  # standard: errcheck, govet, ineffassign, staticcheck, unused.
+  default: standard
+  # Ловят то, чего в PHP нет, потому что там процесс живёт один запрос:
+  # утечки соединений и запросы, которые нельзя прервать при остановке сервиса.
+  enable:
+    - bodyclose     # незакрытое тело HTTP-ответа: соединение не вернётся в пул (клиент ЦБ)
+    - errorlint     # == вместо errors.Is: обёрнутую через %w ошибку не поймает
+    - noctx         # HTTP-запрос без context: не работают таймаут и graceful shutdown
+    - revive        # соглашения об именах и документации, аналог @Symfony
+    - sqlclosecheck # незакрытые rows: соединение не вернётся в pgxpool
+  # depguard (аналог Deptrac) включим вместе с пакетами cbr, rate, storage (фичи 23–24):
+  # правила для несуществующих пакетов ничего не проверяют, даже если в них ошибка.
+
+formatters:
+  enable:
+    - gofumpt   # строже gofmt
+    - goimports # стандартная библиотека и внешние пакеты — отдельными группами
+  settings:
+    gofumpt:
+      # Без этого gofumpt считает economist/rates стандартной библиотекой (в пути нет точки)
+      # и спорит с goimports: тот держит импорты модуля отдельной группой.
+      module-path: economist/rates
+    goimports:
+      local-prefixes:
+        - economist/rates

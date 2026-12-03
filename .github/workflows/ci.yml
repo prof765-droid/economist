@@ -80,3 +80,37 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  rates:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/rates
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: services/rates/go.mod
+          cache-dependency-path: services/rates/go.sum
+
+      - run: go mod tidy -diff
+      # Версия golangci-lint записана один раз, в Dockerfile: Dependabot её не обновляет
+      # (ни ARG, ни with: version ему не понятны), а две копии разъедутся.
+      # Без проверки на пустоту переименованный ARG молча дал бы action пустую версию.
+      - id: lint-version
+        working-directory: .
+        run: |
+          v=$(sed -n 's/^ARG GOLANGCI_LINT_VERSION=//p' docker/rates/Dockerfile)
+          if [ -z "$v" ]; then
+            echo "::error file=docker/rates/Dockerfile::не найден ARG GOLANGCI_LINT_VERSION"
+            exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: ${{ steps.lint-version.outputs.version }}
+          working-directory: services/rates
+      - run: go tool govulncheck ./...
+      - run: go test -race ./...
