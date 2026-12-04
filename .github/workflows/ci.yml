@@ -87,6 +87,26 @@ jobs:
       run:
         working-directory: services/rates
 
+    # Интеграционные тесты storage идут в настоящий Postgres. Нужна только
+    # тестовая база, её сразу создаёт образ через POSTGRES_DB, миграции применяет TestMain.
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: rates_db_test
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: 123456
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U user -d rates_db_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      RATES_TEST_DATABASE_URL: postgres://user:123456@127.0.0.1:5432/rates_db_test
+
     steps:
       - uses: actions/checkout@v7
 

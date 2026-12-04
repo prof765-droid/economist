@@ -17,9 +17,19 @@ build-backend:
 build-frontend:
 	$(NODE_RUN) npm ci
 
+# Базы rates живут в общем контейнере Postgres, а образ сам создаёт только
+# POSTGRES_DB (economist_db). Поэтому создаём их здесь, если их нет: повторный
+# make build безопасен, как doctrine:database:create --if-not-exists у PHP.
+# Тестовую базу мигрирует сам go test (TestMain в internal/storage).
 build-rates:
 	docker compose build rates
 	$(RATES_RUN) go mod download
+	docker compose up -d --wait postgres
+	for db in rates_db rates_db_test; do \
+		docker compose exec -T postgres psql -U user -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$$db'" | grep -q 1 \
+			|| docker compose exec -T postgres createdb -U user $$db; \
+	done
+	$(RATES_RUN) go run ./cmd/rates migrate
 
 up: up-backend up-frontend up-rates
 

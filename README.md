@@ -34,7 +34,7 @@ Pet-проект на Symfony + React. Идея простая, смысл пр�
 git clone https://github.com/prof765-droid/economist.git
 cd economist
 
-make build     # образ PHP, composer install, npm ci, миграции dev-БД
+make build     # образы, composer install, npm ci, базы и миграции
 make up        # запустить контейнеры
 ```
 
