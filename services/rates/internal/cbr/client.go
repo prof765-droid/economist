@@ -28,7 +28,6 @@ const DefaultTimeout = 10 * time.Second
 const maxResponseSize = 10 << 20
 
 const (
-	depositPath = "/secinfo/secinfo.asmx"
 	keyRatePath = "/DailyInfoWebServ/DailyInfo.asmx"
 	soapNS      = "http://web.cbr.ru/"
 )
@@ -65,41 +64,6 @@ func (c *Client) KeyRates(ctx context.Context, from, to rate.Date) ([]rate.KeyRa
 		rates = append(rates, kr)
 	}
 	slices.SortFunc(rates, func(a, b rate.KeyRate) int { return a.Date.Compare(b.Date) })
-
-	return rates, nil
-}
-
-// DepositRates возвращает ставки по вкладам за периоды, которые пересекаются
-// с [from, to], по возрастанию начала периода.
-//
-// Фильтр ЦБ работает по условной дате D0 (день = номер декады), а не по
-// настоящей: запрос «15–31 октября» вернул бы пусто. Поэтому просим у ЦБ
-// весь месяц from (D0 с 1-го числа), а лишние декады отсекаем сами.
-// Пустой ответ — не ошибка: так ЦБ отвечает на период без данных.
-func (c *Client) DepositRates(ctx context.Context, from, to rate.Date) ([]rate.DepositRate, error) {
-	monthStart, err := rate.NewDate(from.Year(), from.Month(), 1)
-	if err != nil {
-		return nil, err
-	}
-
-	var env envelope[depositResponse]
-	params := fmt.Sprintf("<DateFrom>%s</DateFrom><DateTo>%s</DateTo>", soapDate(monthStart), soapDate(to))
-	if err := c.call(ctx, depositPath, "AvgprocstavXML", params, &env); err != nil {
-		return nil, err
-	}
-
-	rates := make([]rate.DepositRate, 0, len(env.Body.Result.Records))
-	for _, rec := range env.Body.Result.Records {
-		dr, err := rec.toDepositRate()
-		if err != nil {
-			return nil, fmt.Errorf("AvgprocstavXML: %w", err)
-		}
-		// Пересечение [start, end) с [from, to]: начался не позже to и закончился после from.
-		if dr.PeriodStart.Compare(to) <= 0 && dr.PeriodEnd.Compare(from) > 0 {
-			rates = append(rates, dr)
-		}
-	}
-	slices.SortFunc(rates, func(a, b rate.DepositRate) int { return a.PeriodStart.Compare(b.PeriodStart) })
 
 	return rates, nil
 }

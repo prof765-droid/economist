@@ -19,60 +19,6 @@ import (
 // (docs/03, приложение). Сам ЦБ в тестах не вызываем: тесты не должны
 // зависеть от сети и от того, что ЦБ опубликует завтра.
 
-func TestDepositRatesConvertsDecadesToPeriods(t *testing.T) {
-	srv := serveFile(t, http.StatusOK, "testdata/month.xml")
-	client := cbr.NewClient(srv.URL, time.Second)
-
-	got, err := client.DepositRates(t.Context(), date(t, "2026-10-01"), date(t, "2026-11-20"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	want := []string{
-		"[2026-10-01, 2026-10-11) 13.0550",
-		"[2026-10-11, 2026-10-21) 13.0550",
-		"[2026-10-21, 2026-11-01) 13.0850",
-		"[2026-11-01, 2026-11-11) 13.3050",
-	}
-	assertLines(t, depositLines(got), want)
-}
-
-// ЦБ фильтрует по условной дате D0, поэтому клиент просит весь месяц,
-// а декады вне [from, to] отсекает сам.
-func TestDepositRatesRequestsWholeMonthAndKeepsOverlappingPeriods(t *testing.T) {
-	var body string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		body = string(b)
-		writeFile(t, w, "testdata/month.xml")
-	}))
-	t.Cleanup(srv.Close)
-
-	got, err := cbr.NewClient(srv.URL, time.Second).
-		DepositRates(t.Context(), date(t, "2026-10-15"), date(t, "2026-10-20"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if !strings.Contains(body, "<DateFrom>2026-10-01T00:00:00</DateFrom><DateTo>2026-10-20T00:00:00</DateTo>") {
-		t.Errorf("тело запроса = %s, want DateFrom с 1-го числа месяца", body)
-	}
-	assertLines(t, depositLines(got), []string{"[2026-10-11, 2026-10-21) 13.0550"})
-}
-
-func TestDepositRatesEmptyPeriodIsNotError(t *testing.T) {
-	srv := serveFile(t, http.StatusOK, "testdata/empty.xml")
-
-	got, err := cbr.NewClient(srv.URL, time.Second).
-		DepositRates(t.Context(), date(t, "2026-11-15"), date(t, "2026-11-16"))
-	if err != nil {
-		t.Fatalf("DepositRates() = %v, want nil", err)
-	}
-	if len(got) != 0 {
-		t.Errorf("DepositRates() = %v, want empty", got)
-	}
-}
-
 func TestKeyRatesSortedByDateAscending(t *testing.T) {
 	srv := serveFile(t, http.StatusOK, "testdata/key.xml")
 
@@ -99,66 +45,48 @@ func TestKeyRatesSortedByDateAscending(t *testing.T) {
 	}
 }
 
-func TestSendsSoapRequest(t *testing.T) {
-	tests := map[string]struct {
-		call       func(ctx context.Context, c *cbr.Client, from, to rate.Date) error
-		from, to   string
-		path       string
-		soapAction string
-		params     string
-	}{
-		"ключевая ставка": {
-			call: func(ctx context.Context, c *cbr.Client, from, to rate.Date) error {
-				_, err := c.KeyRates(ctx, from, to)
-				return err
-			},
-			from:       "2026-09-01",
-			to:         "2026-11-20",
-			path:       "/DailyInfoWebServ/DailyInfo.asmx",
-			soapAction: `"http://web.cbr.ru/KeyRateXML"`,
-			params:     "<fromDate>2026-09-01T00:00:00</fromDate><ToDate>2026-11-20T00:00:00</ToDate>",
-		},
-		"ставка по вкладам": {
-			call: func(ctx context.Context, c *cbr.Client, from, to rate.Date) error {
-				_, err := c.DepositRates(ctx, from, to)
-				return err
-			},
-			from:       "2026-10-01",
-			to:         "2026-11-20",
-			path:       "/secinfo/secinfo.asmx",
-			soapAction: `"http://web.cbr.ru/AvgprocstavXML"`,
-			params:     "<DateFrom>2026-10-01T00:00:00</DateFrom><DateTo>2026-11-20T00:00:00</DateTo>",
-		},
+// На период без рабочих дней (здесь выходные 21–22 ноября) ЦБ отвечает 200
+// и пустым списком. Это нормальная ситуация, а не сбой.
+func TestKeyRatesEmptyPeriodIsNotError(t *testing.T) {
+	srv := serveFile(t, http.StatusOK, "testdata/key_empty.xml")
+
+	got, err := cbr.NewClient(srv.URL, time.Second).
+		KeyRates(t.Context(), date(t, "2026-11-21"), date(t, "2026-11-22"))
+	if err != nil {
+		t.Fatalf("KeyRates() = %v, want nil", err)
 	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			var got *http.Request
-			var body string
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				b, _ := io.ReadAll(r.Body)
-				got, body = r, string(b)
-				w.WriteHeader(http.StatusInternalServerError)
-			}))
-			t.Cleanup(srv.Close)
+	if len(got) != 0 {
+		t.Errorf("KeyRates() = %v, want empty", got)
+	}
+}
 
-			_ = tt.call(t.Context(), cbr.NewClient(srv.URL, time.Second), date(t, tt.from), date(t, tt.to))
+func TestSendsSoapRequest(t *testing.T) {
+	var got *http.Request
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got, body = r, string(b)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
 
-			if got == nil {
-				t.Fatal("запрос не дошёл до сервера")
-			}
-			if got.Method != http.MethodPost || got.URL.Path != tt.path {
-				t.Errorf("запрос = %s %s, want POST %s", got.Method, got.URL.Path, tt.path)
-			}
-			if h := got.Header.Get("SOAPAction"); h != tt.soapAction {
-				t.Errorf("SOAPAction = %s, want %s", h, tt.soapAction)
-			}
-			if h := got.Header.Get("Content-Type"); h != "text/xml; charset=utf-8" {
-				t.Errorf("Content-Type = %s", h)
-			}
-			if !strings.Contains(body, tt.params) {
-				t.Errorf("тело = %s, want параметры %s", body, tt.params)
-			}
-		})
+	_, _ = cbr.NewClient(srv.URL, time.Second).KeyRates(t.Context(), date(t, "2026-09-01"), date(t, "2026-11-20"))
+
+	if got == nil {
+		t.Fatal("запрос не дошёл до сервера")
+	}
+	if got.Method != http.MethodPost || got.URL.Path != "/DailyInfoWebServ/DailyInfo.asmx" {
+		t.Errorf("запрос = %s %s, want POST /DailyInfoWebServ/DailyInfo.asmx", got.Method, got.URL.Path)
+	}
+	if h := got.Header.Get("SOAPAction"); h != `"http://web.cbr.ru/KeyRateXML"` {
+		t.Errorf("SOAPAction = %s", h)
+	}
+	if h := got.Header.Get("Content-Type"); h != "text/xml; charset=utf-8" {
+		t.Errorf("Content-Type = %s", h)
+	}
+	params := "<fromDate>2026-09-01T00:00:00</fromDate><ToDate>2026-11-20T00:00:00</ToDate>"
+	if !strings.Contains(body, params) {
+		t.Errorf("тело = %s, want параметры %s", body, params)
 	}
 }
 
@@ -184,8 +112,11 @@ func TestFailures(t *testing.T) {
 		"HTML с кодом 200": {
 			status: http.StatusOK, body: readFile(t, "testdata/error500.html"), wantErr: "parse response",
 		},
+		// Составлен вручную: важно только имя элемента ответа.
 		"ответ другого метода": {
-			status: http.StatusOK, body: readFile(t, "testdata/key.xml"), wantErr: "parse response",
+			status:  http.StatusOK,
+			body:    `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><OtherXMLResponse xmlns="http://web.cbr.ru/"/></soap:Body></soap:Envelope>`,
+			wantErr: "parse response",
 		},
 		"пустой Body": {
 			status:  http.StatusOK,
@@ -194,13 +125,13 @@ func TestFailures(t *testing.T) {
 		},
 		"ставка в неожиданном формате": {
 			status:  http.StatusOK,
-			body:    strings.Replace(readFile(t, "testdata/month.xml"), "13.3050", "13,3050", 1),
-			wantErr: `parse rate "13,3050"`,
+			body:    strings.Replace(readFile(t, "testdata/key.xml"), "<Rate>14.00</Rate>", "<Rate>14,00</Rate>", 1),
+			wantErr: `parse rate "14,00"`,
 		},
-		"декада вне 1–3": {
+		"дата в неожиданном формате": {
 			status:  http.StatusOK,
-			body:    strings.Replace(readFile(t, "testdata/month.xml"), "2026-11-01T", "2026-11-04T", 1),
-			wantErr: "decade 4",
+			body:    strings.Replace(readFile(t, "testdata/key.xml"), "<DT>2026-11-20T", "<DT>20.11.2026T", 1),
+			wantErr: `parse date "20.11.2026"`,
 		},
 	}
 	for name, tt := range tests {
@@ -212,7 +143,7 @@ func TestFailures(t *testing.T) {
 			t.Cleanup(srv.Close)
 
 			_, err := cbr.NewClient(srv.URL, time.Second).
-				DepositRates(t.Context(), date(t, "2026-10-01"), date(t, "2026-11-20"))
+				KeyRates(t.Context(), date(t, "2026-09-01"), date(t, "2026-11-20"))
 
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Errorf("err = %v, want содержащую %q", err, tt.wantErr)
@@ -294,20 +225,4 @@ func date(t *testing.T, s string) rate.Date {
 	}
 
 	return d
-}
-
-func depositLines(rates []rate.DepositRate) []string {
-	lines := make([]string, 0, len(rates))
-	for _, r := range rates {
-		lines = append(lines, "["+r.PeriodStart.String()+", "+r.PeriodEnd.String()+") "+r.Value.String())
-	}
-
-	return lines
-}
-
-func assertLines(t *testing.T, got, want []string) {
-	t.Helper()
-	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
 }

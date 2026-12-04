@@ -48,21 +48,6 @@ func TestNewDateRejectsNonExistentDate(t *testing.T) {
 	}
 }
 
-func TestStartOfNextMonth(t *testing.T) {
-	tests := map[string]struct{ from, want string }{
-		"середина месяца":      {"2026-10-21", "2026-11-01"},
-		"31-е число":           {"2026-01-31", "2026-02-01"},
-		"декабрь — смена года": {"2026-12-21", "2027-01-01"},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			if got := mustDate(t, tt.from).StartOfNextMonth().String(); got != tt.want {
-				t.Errorf("StartOfNextMonth(%s) = %s, want %s", tt.from, got, tt.want)
-			}
-		})
-	}
-}
-
 // Главное свойство типа: даты, созданные разными путями, равны, если равен
 // календарный день. С голым time.Time полночь MSK и полночь UTC различались бы.
 func TestDatesFromDifferentConstructorsAreEqual(t *testing.T) {

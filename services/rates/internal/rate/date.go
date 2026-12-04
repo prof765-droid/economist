@@ -49,13 +49,6 @@ func (d Date) Month() time.Month { return d.t.Month() }
 // Day — день месяца.
 func (d Date) Day() int { return d.t.Day() }
 
-// StartOfNextMonth — 1-е число следующего месяца, с переходом года.
-// Отдельный метод вместо AddMonths: прибавление месяца к 31-му числу
-// переносит дату через месяц (31 января → 3 марта), а от 1-го числа — нет.
-func (d Date) StartOfNextMonth() Date {
-	return Date{t: time.Date(d.Year(), d.Month()+1, 1, 0, 0, 0, 0, time.UTC)}
-}
-
 // Compare возвращает -1, 0 или +1, как time.Time.Compare; подходит для slices.SortFunc.
 func (d Date) Compare(other Date) int { return d.t.Compare(other.t) }
 

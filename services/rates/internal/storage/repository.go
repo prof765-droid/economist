@@ -70,35 +70,6 @@ func (r *Repository) SaveKeyRates(ctx context.Context, rates []rate.KeyRate) (in
 	return tag.RowsAffected(), nil
 }
 
-const upsertDepositRates = `
-INSERT INTO deposit_rate (period_start, period_end, value)
-SELECT * FROM unnest($1::date[], $2::date[], $3::numeric[])
-ON CONFLICT (period_start) DO UPDATE
-    SET period_end = EXCLUDED.period_end,
-        value = EXCLUDED.value
-    WHERE (deposit_rate.period_end, deposit_rate.value)
-        IS DISTINCT FROM (EXCLUDED.period_end, EXCLUDED.value)`
-
-// SaveDepositRates — то же, что SaveKeyRates, для ставок по вкладам.
-// Ключ — начало периода.
-func (r *Repository) SaveDepositRates(ctx context.Context, rates []rate.DepositRate) (int64, error) {
-	starts := make([]string, len(rates))
-	ends := make([]string, len(rates))
-	values := make([]string, len(rates))
-	for i, dr := range rates {
-		starts[i] = dr.PeriodStart.String()
-		ends[i] = dr.PeriodEnd.String()
-		values[i] = dr.Value.String()
-	}
-
-	tag, err := r.db.Exec(ctx, upsertDepositRates, starts, ends, values)
-	if err != nil {
-		return 0, fmt.Errorf("upsert deposit rates: %w", err)
-	}
-
-	return tag.RowsAffected(), nil
-}
-
 // Читаем текстом и пропускаем через конструкторы rate. NUMERIC в строку
 // иначе не получить без float, а DATE в time.Time зависел бы от того, как
 // драйвер выбирает пояс. to_char, а не ::text: вывод ::text зависит от
@@ -132,38 +103,6 @@ func (r *Repository) KeyRates(ctx context.Context, from, to rate.Date) ([]rate.K
 	return result, nil
 }
 
-// Период попадает в выборку, если пересекается с [from, to]: декада,
-// начатая до from, всё ещё действует на from. Конец периода не включается,
-// поэтому period_end > from, а не >=.
-const selectDepositRates = `
-SELECT to_char(period_start, 'YYYY-MM-DD'), to_char(period_end, 'YYYY-MM-DD'), value::text
-FROM deposit_rate
-WHERE period_start <= $2::date AND period_end > $1::date
-ORDER BY period_start`
-
-// DepositRates возвращает периоды, пересекающие [from, to], по возрастанию начала.
-// Правило то же, что у cbr.Client.DepositRates.
-func (r *Repository) DepositRates(ctx context.Context, from, to rate.Date) ([]rate.DepositRate, error) {
-	rows, err := r.db.Query(ctx, selectDepositRates, from.String(), to.String())
-	if err != nil {
-		return nil, fmt.Errorf("select deposit rates: %w", err)
-	}
-
-	result, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (rate.DepositRate, error) {
-		var start, end, value string
-		if err := row.Scan(&start, &end, &value); err != nil {
-			return rate.DepositRate{}, err
-		}
-
-		return parseDepositRate(start, end, value)
-	})
-	if err != nil {
-		return nil, fmt.Errorf("read deposit rates: %w", err)
-	}
-
-	return result, nil
-}
-
 func parseKeyRate(date, value string) (rate.KeyRate, error) {
 	d, err := rate.ParseDate(date)
 	if err != nil {
@@ -175,21 +114,4 @@ func parseKeyRate(date, value string) (rate.KeyRate, error) {
 	}
 
 	return rate.KeyRate{Date: d, Value: v}, nil
-}
-
-func parseDepositRate(start, end, value string) (rate.DepositRate, error) {
-	s, err := rate.ParseDate(start)
-	if err != nil {
-		return rate.DepositRate{}, err
-	}
-	e, err := rate.ParseDate(end)
-	if err != nil {
-		return rate.DepositRate{}, err
-	}
-	v, err := rate.ParseRate(value)
-	if err != nil {
-		return rate.DepositRate{}, err
-	}
-
-	return rate.DepositRate{PeriodStart: s, PeriodEnd: e, Value: v}, nil
 }
