@@ -7,11 +7,17 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
+	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"economist/rates/internal/cbr"
 	"economist/rates/internal/config"
 	"economist/rates/internal/httpapi"
 	"economist/rates/internal/storage"
+	"economist/rates/internal/syncer"
 )
 
 func main() {
@@ -26,8 +32,8 @@ func main() {
 }
 
 // run отделён от main, чтобы defer срабатывали: os.Exit их не выполняет.
-// Подкоманды — первым аргументом, без библиотеки флагов: их пока две
-// (без аргумента — сервер, migrate — миграции), в фиче 25 добавится sync.
+// Подкоманды — первым аргументом, без библиотеки флагов: их три
+// (без аргумента — сервер, migrate — миграции, sync — разовая синхронизация).
 func run(args []string) error {
 	// SIGTERM шлёт docker compose stop, SIGINT — Ctrl+C в терминале.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -50,19 +56,74 @@ func run(args []string) error {
 		// Отдельной командой, а не при старте сервера: как в PHP, схему меняет
 		// make build, а make up её не трогает (дизайн 7.2).
 		return storage.Migrate(ctx, cfg.DatabaseURL)
+	case "sync":
+		// Ручной запуск того же прохода, что делает таймер сервера: например,
+		// сразу после make build, чтобы не ждать старта. Повторный upsert
+		// идемпотентен, поэтому гонка с работающим сервером безвредна.
+		return syncOnce(ctx, cfg)
 	default:
 		return fmt.Errorf("unknown command %q", command)
 	}
 }
 
 func serve(ctx context.Context, cfg config.Config) error {
+	pool, err := newPool(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	// Свой cancel: если HTTP-сервер упадёт сам (порт занят), синхронизация
+	// тоже должна остановиться, иначе wg.Wait ждал бы её вечно.
+	ctx, cancel := context.WithCancel(ctx)
+	// defer выполняются в обратном порядке: cancel → Wait → pool.Close.
+	// Пул закрывается, только когда синхронизация точно им не пользуется.
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancel()
+
+	s := newSyncer(pool)
+	wg.Go(func() { s.Run(ctx, cfg.SyncInterval) })
+
 	srv := httpapi.NewServer(cfg.HTTPAddr, httpapi.NewRouter())
 
-	slog.InfoContext(ctx, "rates started", "addr", cfg.HTTPAddr)
+	slog.InfoContext(ctx, "rates started", "addr", cfg.HTTPAddr, "sync_interval", cfg.SyncInterval.String())
 	if err := httpapi.Serve(ctx, srv); err != nil {
 		return err
 	}
 	slog.InfoContext(ctx, "rates stopped")
 
 	return nil
+}
+
+func syncOnce(ctx context.Context, cfg config.Config) error {
+	pool, err := newPool(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	_, err = newSyncer(pool).Sync(ctx)
+	return err
+}
+
+// newPool не подключается к базе сразу: pgxpool открывает соединения
+// по требованию. Поэтому сервер стартует и при недоступной базе — health
+// отвечает, а синхронизация пишет ошибку в лог и повторит на следующем тике.
+func newPool(ctx context.Context, cfg config.Config) (*pgxpool.Pool, error) {
+	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("create database pool: %w", err)
+	}
+	return pool, nil
+}
+
+// newSyncer — единственное место, где встречаются ЦБ, база и синхронизация:
+// syncer знает их только через свои интерфейсы Source и Store.
+func newSyncer(pool *pgxpool.Pool) *syncer.Syncer {
+	return syncer.New(
+		cbr.NewClient(cbr.DefaultBaseURL, cbr.DefaultTimeout),
+		storage.NewRepository(pool),
+		time.Now,
+	)
 }

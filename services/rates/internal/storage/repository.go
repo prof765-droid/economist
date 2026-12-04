@@ -103,6 +103,28 @@ func (r *Repository) KeyRates(ctx context.Context, from, to rate.Date) ([]rate.K
 	return result, nil
 }
 
+// max по пустой таблице даёт одну строку с NULL, а не ноль строк,
+// поэтому Scan идёт в *string и NULL отличим от ошибки.
+const selectLatestKeyRateDate = `SELECT to_char(max(date), 'YYYY-MM-DD') FROM key_rate`
+
+// LatestKeyRateDate возвращает дату последней сохранённой ставки или нулевую
+// rate.Date, если таблица пуста. Нулевое значение, а не (Date, bool, error):
+// у Date уже есть IsZero, и третий результат ничего не добавил бы.
+func (r *Repository) LatestKeyRateDate(ctx context.Context) (rate.Date, error) {
+	rows, err := r.db.Query(ctx, selectLatestKeyRateDate)
+	if err != nil {
+		return rate.Date{}, fmt.Errorf("select latest key rate date: %w", err)
+	}
+	latest, err := pgx.CollectExactlyOneRow(rows, pgx.RowTo[*string])
+	if err != nil {
+		return rate.Date{}, fmt.Errorf("read latest key rate date: %w", err)
+	}
+	if latest == nil {
+		return rate.Date{}, nil
+	}
+	return rate.ParseDate(*latest)
+}
+
 func parseKeyRate(date, value string) (rate.KeyRate, error) {
 	d, err := rate.ParseDate(date)
 	if err != nil {

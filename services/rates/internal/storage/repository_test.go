@@ -135,3 +135,46 @@ func keyRates(t *testing.T, repo *storage.Repository, from, to string) []string 
 
 	return got
 }
+
+func TestLatestKeyRateDate(t *testing.T) {
+	tests := map[string]struct {
+		saved []string
+		want  string
+	}{
+		"таблица пуста — нулевая дата": {
+			saved: nil, want: "",
+		},
+		"самая поздняя дата, а не последняя вставленная": {
+			saved: []string{"2026-10-27", "2026-12-04", "2026-11-15"}, want: "2026-12-04",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			repo := newRepository(t)
+			ctx := t.Context()
+
+			rates := make([]rate.KeyRate, len(tt.saved))
+			for i, d := range tt.saved {
+				rates[i] = rate.KeyRate{Date: mustDate(t, d), Value: mustRate(t, "16.5")}
+			}
+			if _, err := repo.SaveKeyRates(ctx, rates); err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := repo.LatestKeyRateDate(ctx)
+			if err != nil {
+				t.Fatalf("LatestKeyRateDate() error = %v", err)
+			}
+			if tt.want == "" {
+				if !got.IsZero() {
+					t.Errorf("LatestKeyRateDate() = %s, want нулевая дата", got)
+				}
+				return
+			}
+			if got.String() != tt.want {
+				t.Errorf("LatestKeyRateDate() = %s, want %s", got, tt.want)
+			}
+		})
+	}
+}

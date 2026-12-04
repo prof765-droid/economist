@@ -42,6 +42,14 @@ linters:
             - github.com/jackc/pgx/v5
             - github.com/pressly/goose/v3
           # Хранилище знает домен и драйвер, но не ЦБ и не HTTP: SQL только здесь.
+        syncer:
+          list-mode: strict
+          files: ["**/internal/syncer/**", "!$test"]
+          allow:
+            - $gostd
+            - economist/rates/internal/rate
+          # Синхронизация знает только домен: ЦБ и базу ей передаёт main
+          # через интерфейсы Source и Store, поэтому тест обходится без сети и SQL.
 
 formatters:
   enable:

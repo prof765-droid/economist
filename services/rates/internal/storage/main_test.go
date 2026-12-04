@@ -12,10 +12,6 @@ import (
 	"economist/rates/internal/storage"
 )
 
-// Пул — рабочий вариант DBTX, транзакция — тестовый (newRepository).
-// Проверка на этапе компиляции: main пока не передаёт пул в репозиторий.
-var _ storage.DBTX = (*pgxpool.Pool)(nil)
-
 // pool — к тестовой базе rates_db_test, общий для всех тестов пакета.
 var pool *pgxpool.Pool
 
