@@ -81,11 +81,11 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  rates:
+  rate:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: services/rates
+        working-directory: services/rate
 
     # Интеграционные тесты storage идут в настоящий Postgres. Нужна только
     # тестовая база, её сразу создаёт образ через POSTGRES_DB, миграции применяет TestMain.
@@ -93,27 +93,27 @@ jobs:
       postgres:
         image: postgres:18-alpine
         env:
-          POSTGRES_DB: rates_db_test
+          POSTGRES_DB: rate_db_test
           POSTGRES_USER: user
           POSTGRES_PASSWORD: 123456
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U user -d rates_db_test"
+          --health-cmd "pg_isready -h 127.0.0.1 -U user -d rate_db_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
 
     env:
-      RATES_TEST_DATABASE_URL: postgres://user:123456@127.0.0.1:5432/rates_db_test
+      RATE_TEST_DATABASE_URL: postgres://user:123456@127.0.0.1:5432/rate_db_test
 
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-go@v7
         with:
-          go-version-file: services/rates/go.mod
-          cache-dependency-path: services/rates/go.sum
+          go-version-file: services/rate/go.mod
+          cache-dependency-path: services/rate/go.sum
 
       - run: go mod tidy -diff
       # Версия golangci-lint записана один раз, в Dockerfile: Dependabot её не обновляет
@@ -122,15 +122,24 @@ jobs:
       - id: lint-version
         working-directory: .
         run: |
-          v=$(sed -n 's/^ARG GOLANGCI_LINT_VERSION=//p' docker/rates/Dockerfile)
+          v=$(sed -n 's/^ARG GOLANGCI_LINT_VERSION=//p' docker/rate/Dockerfile)
           if [ -z "$v" ]; then
-            echo "::error file=docker/rates/Dockerfile::не найден ARG GOLANGCI_LINT_VERSION"
+            echo "::error file=docker/rate/Dockerfile::не найден ARG GOLANGCI_LINT_VERSION"
             exit 1
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - uses: golangci/golangci-lint-action@v9
         with:
           version: ${{ steps.lint-version.outputs.version }}
-          working-directory: services/rates
+          working-directory: services/rate
       - run: go tool govulncheck ./...
       - run: go test -race ./...
+
+  # Лимит nginx на /api/rate/ (дизайн 9.2): юнит-тестом его не проверить.
+  # Поднимается только nginx — limit_req срабатывает раньше proxy_pass,
+  # бэкенды для проверки не нужны. Тот же скрипт, что у make test-nginx.
+  nginx:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker/nginx/test-rate-limit.sh

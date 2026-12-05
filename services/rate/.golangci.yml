@@ -1,0 +1,81 @@
+version: "2"
+
+linters:
+  # standard: errcheck, govet, ineffassign, staticcheck, unused.
+  default: standard
+  # Ловят то, чего в PHP нет, потому что там процесс живёт один запрос:
+  # утечки соединений и запросы, которые нельзя прервать при остановке сервиса.
+  enable:
+    - bodyclose     # незакрытое тело HTTP-ответа: соединение не вернётся в пул (клиент ЦБ)
+    - depguard      # направление зависимостей между пакетами, аналог Deptrac
+    - errorlint     # == вместо errors.Is: обёрнутую через %w ошибку не поймает
+    - noctx         # HTTP-запрос без context: не работают таймаут и graceful shutdown
+    - revive        # соглашения об именах и документации, аналог @Symfony
+    - sqlclosecheck # незакрытые rows: соединение не вернётся в pgxpool
+  settings:
+    # Режим strict: разрешено только перечисленное, как --fail-on-uncovered у Deptrac.
+    # Новая зависимость пакета — осознанная правка этого файла, а не случайный импорт.
+    # Правила только для существующих пакетов: правило для несуществующего ничего
+    # не проверяет, даже если в нём ошибка.
+    # Тесты исключены (!$test): тест cbr импортирует сам cbr и rate.
+    depguard:
+      rules:
+        rate:
+          list-mode: strict
+          files: ["**/internal/rate/**", "!$test"]
+          allow:
+            - $gostd
+          # Домен ни от кого не зависит: ни от ЦБ, ни от БД, ни от HTTP.
+        cbr:
+          list-mode: strict
+          files: ["**/internal/cbr/**", "!$test"]
+          allow:
+            - $gostd
+            - economist/rate/internal/rate
+          # Клиент знает только домен: про хранение и API — ни слова.
+        storage:
+          list-mode: strict
+          files: ["**/internal/storage/**", "!$test"]
+          allow:
+            - $gostd
+            - economist/rate/internal/rate
+            - github.com/jackc/pgx/v5
+            - github.com/pressly/goose/v3
+          # Хранилище знает домен и драйвер, но не ЦБ и не HTTP: SQL только здесь.
+        syncer:
+          list-mode: strict
+          files: ["**/internal/syncer/**", "!$test"]
+          allow:
+            - $gostd
+            - economist/rate/internal/rate
+          # Синхронизация знает только домен: ЦБ и базу ей передаёт main
+          # через интерфейсы Source и Store, поэтому тест обходится без сети и SQL.
+        problem:
+          list-mode: strict
+          files: ["**/internal/problem/**", "!$test"]
+          allow:
+            - $gostd
+          # Формат ошибок не зависит ни от роутера, ни от домена: годится любому сервису.
+        httpapi:
+          list-mode: strict
+          files: ["**/internal/httpapi/**", "!$test"]
+          allow:
+            - $gostd
+            - economist/rate/internal/rate
+            - economist/rate/internal/problem
+            - github.com/go-chi/chi/v5
+          # API знает домен и формат ошибок, но не storage: базу ему передаёт main
+          # через интерфейс KeyRateStore, как syncer.
+
+formatters:
+  enable:
+    - gofumpt   # строже gofmt
+    - goimports # стандартная библиотека и внешние пакеты — отдельными группами
+  settings:
+    gofumpt:
+      # Без этого gofumpt считает economist/rate стандартной библиотекой (в пути нет точки)
+      # и спорит с goimports: тот держит импорты модуля отдельной группой.
+      module-path: economist/rate
+    goimports:
+      local-prefixes:
+        - economist/rate

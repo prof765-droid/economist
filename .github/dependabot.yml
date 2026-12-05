@@ -26,7 +26,7 @@ updates:
       interval: weekly
 
   - package-ecosystem: docker
-    directory: /docker/rates
+    directory: /docker/rate
     schedule:
       interval: weekly
 
@@ -36,6 +36,6 @@ updates:
       interval: weekly
 
   - package-ecosystem: gomod
-    directory: /services/rates
+    directory: /services/rate
     schedule:
       interval: weekly
