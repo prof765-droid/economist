@@ -23,14 +23,28 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-// Response читается один раз — на каждый вызов fetch новый
-function mockFetch(...responses: (() => Response)[]) {
-  const fetch = vi.spyOn(globalThis, 'fetch')
-  for (const response of responses) {
-    fetch.mockImplementationOnce(() => Promise.resolve(response()))
-  }
+type Responder = () => Response | Promise<Response>
 
-  return fetch
+const rateUnavailable: Responder = () => Promise.reject(new TypeError('Failed to fetch'))
+
+// Response читается один раз — на каждый вызов fetch новый.
+// Страница при открытии запрашивает ключевую ставку: на неё отвечает keyRates (по умолчанию rate недоступен),
+// остальные запросы — по очереди из responses. Возвращается шпион только запросов калькулятора,
+// поэтому номера вызовов и их число в тестах не зависят от запроса ставки.
+function mockFetch(...responses: Responder[]) {
+  return mockApi(rateUnavailable, responses)
+}
+
+function mockApi(keyRates: Responder, responses: Responder[]) {
+  const api = vi.fn<typeof fetch>()
+  for (const response of responses) {
+    api.mockImplementationOnce(() => Promise.resolve(response()))
+  }
+  vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
+    input === '/api/rate/list' ? Promise.resolve(keyRates()) : api(input, init),
+  )
+
+  return api
 }
 
 const ok = () => Response.json(result)
@@ -163,10 +177,7 @@ test('500 → баннер, «Повторить» отправляет запр
 })
 
 test('нет сети → баннер про подключение, «Повторить» показывает результат', async () => {
-  const fetch = vi
-    .spyOn(globalThis, 'fetch')
-    .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-    .mockResolvedValueOnce(ok())
+  const fetch = mockFetch(() => Promise.reject(new TypeError('Failed to fetch')), ok)
 
   const user = await fillAndSubmit()
 
@@ -181,9 +192,10 @@ test('нет сети → баннер про подключение, «Повт
 
 test('«Повторить» показывает загрузку: «Рассчитать» выключена до ответа', async () => {
   let respond: (response: Response) => void = () => {}
-  vi.spyOn(globalThis, 'fetch')
-    .mockResolvedValueOnce(Response.json({ status: 500 }, { status: 500 }))
-    .mockImplementationOnce(() => new Promise((resolve) => (respond = resolve)))
+  mockFetch(
+    () => Response.json({ status: 500 }, { status: 500 }),
+    () => new Promise((resolve) => (respond = resolve)),
+  )
 
   const user = await fillAndSubmit()
   await user.click(await screen.findByRole('button', { name: 'Повторить' }))
@@ -285,4 +297,39 @@ test('«Поделиться» отправляет параметры посл�
   expect(await screen.findByRole('textbox', { name: 'Ссылка на расчёт' })).toHaveValue(`${location.origin}/c/id-2`)
   expect(fetch).toHaveBeenCalledTimes(4)
   expect(JSON.parse(String(fetch.mock.calls[3]?.[1]?.body))).toMatchObject({ termMonths: 120 })
+})
+
+test('под полем ставки — ключевая ставка ЦБ на последнюю дату и ссылка на график', async () => {
+  const rates = [
+    { date: '2026-12-03', value: '14.5000' },
+    { date: '2026-12-04', value: '14.0000' },
+  ]
+  mockApi(() => Response.json({ rates }), [])
+
+  renderPage()
+
+  expect(await screen.findByLabelText('Ставка, % годовых'))
+    .toHaveAccessibleDescription('Ключевая ставка ЦБ — 14 % на 04.12.2026 · график')
+  expect(screen.getByRole('link', { name: 'график' })).toHaveAttribute('href', '/rates')
+})
+
+test('rate недоступен — подсказки нет, ошибки тоже', async () => {
+  const fetch = mockFetch()
+
+  renderPage()
+
+  await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('/api/rate/list', undefined))
+  expect(screen.getByLabelText('Ставка, % годовых')).not.toHaveAccessibleDescription()
+  expect(screen.queryByText(/Ключевая ставка ЦБ/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+test('пустая база rate — подсказки нет', async () => {
+  mockApi(() => Response.json({ rates: [] }), [])
+
+  renderPage()
+
+  await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('/api/rate/list', undefined))
+  expect(screen.queryByText(/Ключевая ставка ЦБ/)).not.toBeInTheDocument()
 })

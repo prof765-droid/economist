@@ -39,6 +39,17 @@ export interface SaveResponse {
   id: string
 }
 
+// GET /api/rate/list (дизайн 9.2): все точки по возрастанию даты, только рабочие дни
+export interface KeyRate {
+  date: string
+  // 4 знака, как опубликовал ЦБ: "14.0000"
+  value: string
+}
+
+export interface KeyRatesResponse {
+  rates: KeyRate[]
+}
+
 export interface Violation {
   field: string
   message: string

@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { ApiError, calculate, getCalculation } from './client'
+import { ApiError, calculate, getCalculation, getKeyRates } from './client'
 import type { MortgageParameters } from './types'
 
 const parameters: MortgageParameters = {
@@ -67,4 +67,12 @@ test('fetch отклонён → network', async () => {
   vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
 
   expect(await errorOf(calculate(parameters))).toEqual({ kind: 'network' })
+})
+
+test('getKeyRates запрашивает /api/rate/list и возвращает ставки', async () => {
+  const body = { rates: [{ date: '2026-11-20', value: '14.0000' }] }
+  const fetch = mockFetch(body, { status: 200 })
+
+  await expect(getKeyRates()).resolves.toEqual(body)
+  expect(fetch).toHaveBeenCalledWith('/api/rate/list', undefined)
 })

@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router'
-import { type ApiErrorDetails, calculate, toErrorDetails } from '../api/client'
-import type { CalculationResult, MortgageParameters, Violation } from '../api/types'
+import { type ApiErrorDetails, calculate, getKeyRates, toErrorDetails } from '../api/client'
+import type { CalculationResult, KeyRate, MortgageParameters, Violation } from '../api/types'
 import { ErrorBanner } from '../components/ErrorBanner'
 import { MortgageForm } from '../components/MortgageForm'
 import { ScheduleTable } from '../components/ScheduleTable'
@@ -32,6 +32,20 @@ export function CalculatorPage() {
   const [lastParameters, setLastParameters] = useState<MortgageParameters | null>(null)
   // «Повторить» отправляет в обход handleSubmit формы, её isSubmitting не включается — флаг свой
   const [pending, setPending] = useState(false)
+  const [keyRate, setKeyRate] = useState<KeyRate | null>(null)
+
+  useEffect(() => {
+    let ignore = false
+    getKeyRates().then(
+      ({ rates }) => !ignore && setKeyRate(rates.at(-1) ?? null),
+      // ставка — только справка: без rate калькулятор работает молча, без баннера и повторов (дизайн 9.1)
+      () => {},
+    )
+
+    return () => {
+      ignore = true
+    }
+  }, [])
 
   async function submit(parameters: MortgageParameters) {
     setLastParameters(parameters)
@@ -70,6 +84,7 @@ export function CalculatorPage() {
           serverErrors={violations}
           submitting={pending}
           initialParameters={initialParameters}
+          keyRate={keyRate}
           actions={
             calculation && (
               <ShareLink

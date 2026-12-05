@@ -1,0 +1,54 @@
+/* Отступы слева и снизу — место под HTML-подписи осей, сама область графика внутри них */
+.plot {
+  position: relative;
+  height: 240px;
+  margin: var(--space-2) 0 var(--space-5) var(--space-6);
+  font-size: 0.75rem;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* non-scaling-stroke: SVG растянут неравномерно, без этого линия была бы толще по одной оси */
+.grid {
+  stroke: var(--color-border);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.line {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.yLabel {
+  position: absolute;
+  right: 100%;
+  padding-right: var(--space-2);
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+
+.xLabel {
+  position: absolute;
+  top: 100%;
+  padding-top: var(--space-1);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+@media (min-width: 600px) {
+  .plot {
+    height: 320px;
+  }
+}
