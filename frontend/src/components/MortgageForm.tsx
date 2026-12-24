@@ -1,10 +1,9 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { type ComponentProps, type ReactNode, type RefCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { type Control, Controller, type FieldPath, useController, useForm } from 'react-hook-form'
-import { Link } from 'react-router'
-import type { KeyRate, MortgageParameters, Violation } from '../api/types'
+import type { MortgageParameters, Violation } from '../api/types'
 import { applyDecimalMask, groupThousands } from '../lib/decimalMask'
-import { formatDate, formatRate, formatRepaymentType } from '../lib/format'
+import { formatRepaymentType } from '../lib/format'
 import { convertTerm, fromMonths, type TermUnit } from '../lib/term'
 import { type MortgageFormValues, mortgageFormSchema } from '../schema/mortgageForm'
 import styles from './MortgageForm.module.css'
@@ -21,8 +20,6 @@ interface Props {
   initialParameters?: MortgageParameters
   // кнопки справа от «Рассчитать» (на узком экране — под ней), например «Поделиться»
   actions?: ReactNode
-  // ключевая ставка ЦБ — справка под полем ставки; null — rate недоступен или ещё не ответил (дизайн 9.1)
-  keyRate?: KeyRate | null
 }
 
 // поле нарушения из API → поле формы; срок в форме — число и единицы, в API — termMonths (дизайн 7.1)
@@ -35,7 +32,7 @@ const FIELDS: ReadonlyMap<string, FieldPath<MortgageFormValues>> = new Map([
   ['startDate', 'startDate'],
 ])
 
-export function MortgageForm({ onSubmit, serverErrors, submitting = false, initialParameters, actions, keyRate }: Props) {
+export function MortgageForm({ onSubmit, serverErrors, submitting = false, initialParameters, actions }: Props) {
   const { control, handleSubmit, setError, formState } = useForm<MortgageFormValues, unknown, MortgageParameters>({
     resolver: zodResolver(mortgageFormSchema),
     defaultValues: initialParameters ? toFormValues(initialParameters) : emptyValues(),
@@ -56,20 +53,7 @@ export function MortgageForm({ onSubmit, serverErrors, submitting = false, initi
       <form id={formId} className={styles.form} onSubmit={handleSubmit(onSubmit)} noValidate>
         <TextField control={control} name="propertyPrice" label="Стоимость недвижимости, ₽" masked />
         <TextField control={control} name="downPayment" label="Первоначальный взнос, ₽" masked />
-        <TextField
-          control={control}
-          name="annualRate"
-          label="Ставка, % годовых"
-          masked
-          hint={
-            keyRate && (
-              <>
-                Ключевая ставка ЦБ — {formatRate(keyRate.value)} % на {formatDate(keyRate.date)} ·{' '}
-                <Link to="/rates">график</Link>
-              </>
-            )
-          }
-        />
+        <TextField control={control} name="annualRate" label="Ставка, % годовых" masked />
         <TermField control={control} />
 
         <Controller
@@ -127,14 +111,11 @@ interface TextFieldProps {
   label: string
   masked?: boolean
   type?: 'text' | 'date'
-  // справка под полем, скринридер читает её вместе с полем
-  hint?: ReactNode
 }
 
-function TextField({ control, name, label, masked = false, type = 'text', hint }: TextFieldProps) {
+function TextField({ control, name, label, masked = false, type = 'text' }: TextFieldProps) {
   const id = useId()
   const errorId = `${id}-error`
-  const hintId = `${id}-hint`
   const [rejected, setRejected] = useState(false)
 
   return (
@@ -153,7 +134,7 @@ function TextField({ control, name, label, masked = false, type = 'text', hint }
               value={field.value}
               fieldRef={field.ref}
               aria-invalid={fieldState.invalid}
-              aria-describedby={describedBy(fieldState.error ? errorId : undefined, hint ? hintId : undefined)}
+              aria-describedby={fieldState.error ? errorId : undefined}
               onValueChange={(value) => {
                 setRejected(value === null)
                 // поле управляемое: не вызвали onChange — React вернёт прежнее значение
@@ -172,7 +153,7 @@ function TextField({ control, name, label, masked = false, type = 'text', hint }
               id={id}
               type={type}
               aria-invalid={fieldState.invalid}
-              aria-describedby={describedBy(fieldState.error ? errorId : undefined, hint ? hintId : undefined)}
+              aria-describedby={fieldState.error ? errorId : undefined}
             />
           )}
           {masked && (
@@ -180,11 +161,6 @@ function TextField({ control, name, label, masked = false, type = 'text', hint }
               {rejected ? MASK_HINT : ''}
             </p>
           )}
-          {hint ? (
-            <p className={styles.hint} id={hintId}>
-              {hint}
-            </p>
-          ) : null}
           {fieldState.error && (
             <p className={styles.error} id={errorId}>
               {fieldState.error.message}
@@ -194,11 +170,6 @@ function TextField({ control, name, label, masked = false, type = 'text', hint }
       )}
     />
   )
-}
-
-/** id описаний для `aria-describedby`; пустые пропускаются, нет ни одного — атрибута нет. */
-function describedBy(...ids: (string | undefined)[]): string | undefined {
-  return ids.filter(Boolean).join(' ') || undefined
 }
 
 const TERM_UNITS: Record<TermUnit, string> = { years: 'лет', months: 'месяцев' }

@@ -1,6 +1,5 @@
 import type {
   CalculationResult,
-  KeyRatesResponse,
   MortgageParameters,
   ProblemDetails,
   SaveResponse,
@@ -39,11 +38,6 @@ export function saveCalculation(parameters: MortgageParameters): Promise<SaveRes
 
 export function getCalculation(id: string): Promise<CalculationResult> {
   return request(`/api/calculations/${encodeURIComponent(id)}`)
-}
-
-// Сервис rate (Go) за тем же nginx: ошибки в том же RFC 9457, поэтому разбор общий
-export function getKeyRates(): Promise<KeyRatesResponse> {
-  return request('/api/rate/list')
 }
 
 function postJson(body: unknown): RequestInit {
